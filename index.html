@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>默聊</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg:#ededed;--surface:#fff;--surface-2:#f7f7f7;--text:#111827;--muted:#6b7280;
+      --border:rgba(0,0,0,.08);--green:#07c160;--accent:#2563eb;--bubble-me:#95ec69;--bubble-peer:#fff;
+    }
+    [data-theme="dark"] {
+      --bg:#111;--surface:#1c1c1e;--surface-2:#252528;--text:#f3f4f6;--muted:#9ca3af;
+      --border:rgba(255,255,255,.1);--bubble-me:#2aae67;--bubble-peer:#2c2c2e;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+    header{height:54px;padding:0 12px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .title{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .actions{display:flex;gap:6px;flex-shrink:0}
+    button,input{font:inherit;border-radius:10px;border:1px solid var(--border)}
+    button{padding:7px 10px;background:var(--surface);color:var(--text);cursor:pointer;font-size:13px}
+    button.primary{background:var(--green);color:#fff;border:none;font-weight:600}
+    button.ac{background:var(--accent);color:#fff;border:none;font-weight:600}
+    .app{flex:1;display:flex;min-height:0}
+    aside{width:255px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column}
+    .me-bar{padding:11px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center}
+    .avatar{width:40px;height:40px;border-radius:10px;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:700;flex-shrink:0;overflow:hidden}
+    .avatar img{width:100%;height:100%;object-fit:cover;display:block}
+    .chat-list{flex:1;overflow-y:auto}
+    .chat-item{padding:11px;display:flex;gap:10px;align-items:center;cursor:pointer;border-bottom:1px solid var(--border)}
+    .chat-item.active{background:var(--surface-2)}
+    main{flex:1;display:flex;flex-direction:column;min-width:0}
+    .messages{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+    .msg{max-width:74%;display:flex;flex-direction:column;gap:4px}
+    .msg.me{align-self:flex-end}
+    .bubble{padding:10px 12px;border-radius:10px;background:var(--bubble-peer);border:1px solid var(--border);word-break:break-word;font-size:14px}
+    .msg.me .bubble{background:var(--bubble-me);color:#111;border:none}
+    .meta{font-size:11px;color:var(--muted)}
+    .composer{padding:10px;background:var(--surface-2);border-top:1px solid var(--border);display:flex;gap:8px}
+    .composer input{flex:1;padding:10px 12px;background:var(--surface);color:var(--text)}
+    dialog{width:min(440px,92vw);border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);padding:18px}
+    .field{display:block;margin:10px 0}
+    .field span{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+    .field input{width:100%;padding:10px 12px;background:var(--surface-2);color:var(--text)}
+    .links{display:flex;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px}
+    .link{border:none;background:none;color:var(--accent);padding:0}
+    .notice{padding:9px 12px;border-radius:10px;background:#eff6ff;color:#1d4ed8;font-size:12px;margin-top:10px}
+    .notice.err{background:#fef3f2;color:#b42318}.notice.ok{background:#ecfdf3;color:#067647}.hidden{display:none!important}
+    video{width:100%;border-radius:10px;background:#000;max-height:220px;object-fit:cover}
+    @media(max-width:720px){aside{width:76px}.chat-item .info,.me-bar .info{display:none}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title" id="roomTitle">默聊 · 文件传输助手</div>
+    <div class="actions">
+      <button id="acBtn" class="ac">AC 账号</button>
+      <button id="callBtn">视频</button>
+      <button id="addBtn">+ 加好友</button>
+      <button id="themeBtn">主题</button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside>
+      <div class="me-bar">
+        <div class="avatar" id="myAvatarBox">默</div>
+        <div class="info" style="min-width:0;">
+          <div id="myName" style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">未登录访客</div>
+          <div id="myCode" style="font-size:11px;color:var(--muted);"></div>
+        </div>
+      </div>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+    <main>
+      <div class="messages" id="messages"></div>
+      <div class="composer">
+        <input id="msgInput" placeholder="输入消息，回车发送…" />
+        <button class="primary" id="sendBtn">发送</button>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="acDialog">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="letter-spacing:.08em;color:var(--accent);font-size:12px;">ACCOUNT CENTER</strong>
+      <button type="button" onclick="acDialog.close()">关闭</button>
+    </div>
+
+    <div id="acAuthBox">
+      <form id="acLoginPane">
+        <h3 style="margin:0 0 8px;">AC 账号登录</h3>
+        <label class="field"><span>邮箱</span><input id="loginEmail" type="email" required placeholder="name@example.com"></label>
+        <label class="field"><span>密码</span><input id="loginPassword" type="password" required minlength="8"></label>
+        <button class="ac" type="submit" style="width:100%;padding:10px;">登录</button>
+        <div class="links">
+          <button type="button" class="link" data-pane="acRegPane">创建账户</button>
+          <button type="button" class="link" data-pane="acResetPane">忘记密码？</button>
+        </div>
+      </form>
+
+      <form id="acRegPane" class="hidden">
+        <h3 style="margin:0 0 8px;">创建 AC 账户</h3>
+        <label class="field"><span>显示名称</span><input id="regName" maxlength="60" required></label>
+        <label class="field"><span>头像链接（可选）</span><input id="regAvatar" type="url" placeholder="https://..."></label>
+        <label class="field"><span>邮箱</span><input id="regEmail" type="email" required></label>
+        <label class="field"><span>密码</span><input id="regPassword" type="password" minlength="8" required></label>
+        <button class="ac" type="submit" style="width:100%;padding:10px;">注册</button>
+        <div class="links"><button type="button" class="link" data-pane="acLoginPane">返回登录</button></div>
+      </form>
+
+      <form id="acResetPane" class="hidden">
+        <h3 style="margin:0 0 8px;">重置密码</h3>
+        <label class="field"><span>注册邮箱</span><input id="resetEmail" type="email" required></label>
+        <button class="ac" type="submit" style="width:100%;padding:10px;">发送重置邮件</button>
+        <div class="links"><button type="button" class="link" data-pane="acLoginPane">返回登录</button></div>
+      </form>
+    </div>
+
+    <div id="acProfileBox" class="hidden">
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;">
+        <div class="avatar" id="acPreviewAvatar" style="width:52px;height:52px;">AC</div>
+        <div>
+          <div id="acRolePill" style="font-size:12px;color:var(--accent);font-weight:600;">普通用户</div>
+          <div id="acEmailText" style="font-size:12px;color:var(--muted);"></div>
+        </div>
+      </div>
+      <label class="field"><span>显示名称（与 AC 互通）</span><input id="profName" maxlength="60"></label>
+      <label class="field"><span>头像链接（与 AC 互通）</span><input id="profAvatar" type="url" placeholder="https://..."></label>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button class="ac" id="saveProfBtn" type="button" style="flex:1;">保存并同步</button>
+        <button id="logoutBtn" type="button">退出</button>
+      </div>
+    </div>
+
+    <div id="acNotice" class="notice hidden"></div>
+  </dialog>
+
+  <dialog id="addDialog">
+    <h3 style="margin-top:0;">添加好友</h3>
+    <div style="display:flex;gap:8px;">
+      <input id="peerCodeInput" placeholder="输入对方 AC-码 或访客码" style="flex:1;padding:8px;background:var(--surface-2);color:var(--text);" />
+      <button class="primary" id="confirmAddBtn">添加</button>
+    </div>
+    <button onclick="addDialog.close()" style="width:100%;margin-top:10px;">关闭</button>
+  </dialog>
+
+  <dialog id="callDialog">
+    <h3 style="margin-top:0;">视频通话本地预览</h3>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div id="callTip" style="font-size:12px;color:var(--muted);margin:8px 0;">未开启摄像头</div>
+    <div style="display:flex;gap:8px;">
+      <button class="primary" id="startCamBtn">开启画面</button>
+      <button id="stopCamBtn">挂断</button>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const AUTH_REDIRECT_URL = "https://act.dc.lc/";
+      const sb = window.supabase.createClient(
+        "https://pzaztfmnmxyjaofjixnf.supabase.co",
+        "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
+      );
+      const guestCode = localStorage.getItem("moliao_guest_code") || ("MC-" + Math.floor(1000 + Math.random() * 9000));
+      localStorage.setItem("moliao_guest_code", guestCode);
+
+      const state = {
+        user: null, code: guestCode, name: "访客 " + guestCode, avatar: "",
+        friends: JSON.parse(localStorage.getItem("moliao_friends") || '[{"code":"FILE-HELPER","name":"文件传输助手","avatar":""}]'),
+        active: "FILE-HELPER",
+        msgs: JSON.parse(localStorage.getItem("moliao_msgs") || "{}"),
+        profileMap: {}
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+      const roomKey = (a, b) => [a, b].sort().join("__");
+      const saveLocal = () => {
+        localStorage.setItem("moliao_friends", JSON.stringify(state.friends));
+        localStorage.setItem("moliao_msgs", JSON.stringify(state.msgs));
+      };
+      const notice = (text, type = "") => {
+        const el = $("acNotice");
+        el.textContent = text;
+        el.className = "notice" + (type ? " " + type : "");
+        el.classList.remove("hidden");
+      };
+      const paintAvatar = (el, name, url) => {
+        el.innerHTML = url
+          ? `<img src="${esc(url)}" alt="${esc(name)}" onerror="this.parentElement.textContent='${esc((name || "默")[0])}'">`
+          : esc((name || "默")[0]);
+      };
+
+      async function invokeLog(payload) {
+        try { await sb.functions.invoke("account-admin", { body: { action: "log_event", ...payload } }); } catch (_) {}
+      }
+
+      function switchPane(id) {
+        ["acLoginPane", "acRegPane", "acResetPane"].forEach(p => $(p).classList.toggle("hidden", p !== id));
+        $("acNotice").classList.add("hidden");
+      }
+      document.querySelectorAll("[data-pane]").forEach(b => b.addEventListener("click", () => switchPane(b.dataset.pane)));
+
+      function renderMe() {
+        $("myName").textContent = state.name;
+        $("myCode").textContent = state.code;
+        $("acBtn").textContent = state.user ? "AC 资料" : "AC 登录";
+        paintAvatar($("myAvatarBox"), state.name, state.avatar);
+        paintAvatar($("acPreviewAvatar"), state.name, state.avatar);
+      }
+
+      async function fetchProfile(uid) {
+        if (!uid) return null;
+        if (state.profileMap[uid]) return state.profileMap[uid];
+        const { data } = await sb.from("profiles").select("display_name,avatar_url").eq("id", uid).maybeSingle();
+        if (data) state.profileMap[uid] = data;
+        return data;
+      }
+
+      async function applySession(session) {
+        state.user = session?.user || null;
+        if (state.user) {
+          state.code = "AC-" + state.user.id.slice(0, 6);
+          const prof = await fetchProfile(state.user.id);
+          state.name = prof?.display_name || state.user.user_metadata?.display_name || state.user.email || "AC 用户";
+          state.avatar = prof?.avatar_url || state.user.user_metadata?.avatar_url || "";
+          const { data: role } = await sb.from("user_roles").select("role").eq("user_id", state.user.id).maybeSingle();
+          $("acRolePill").textContent = role?.role === "admin" ? "管理员" : "普通用户";
+          $("acEmailText").textContent = state.user.email || "";
+          $("profName").value = state.name;
+          $("profAvatar").value = state.avatar;
+          $("acAuthBox").classList.add("hidden");
+          $("acProfileBox").classList.remove("hidden");
+        } else {
+          state.code = guestCode;
+          state.name = "访客 " + guestCode;
+          state.avatar = "";
+          $("acAuthBox").classList.remove("hidden");
+          $("acProfileBox").classList.add("hidden");
+        }
+        renderMe();
+        renderFriends();
+        syncMsgs();
+      }
+
+      function renderFriends() {
+        const el = $("chatList");
+        el.innerHTML = "";
+        state.friends.forEach(f => {
+          const div = document.createElement("div");
+          div.className = "chat-item" + (f.code === state.active ? " active" : "");
+          const av = f.avatar ? `<img src="${esc(f.avatar)}" onerror="this.parentElement.textContent='${esc(f.name[0])}'">` : esc(f.name[0]);
+          div.innerHTML = `<div class="avatar">${av}</div><div class="info" style="min-width:0;"><div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(f.name)}</div><div style="font-size:12px;color:var(--muted);">${esc(f.code)}</div></div>`;
+          div.onclick = () => {
+            state.active = f.code;
+            $("roomTitle").textContent = "默聊 · " + f.name;
+            renderFriends();
+            syncMsgs();
+          };
+          el.appendChild(div);
+        });
+      }
+
+      function renderMsgs(list) {
+        const box = $("messages");
+        box.innerHTML = (list || []).map(m => `
+          <div class="msg ${m.sender === state.code ? "me" : ""}">
+            <div class="bubble">${esc(m.text)}</div>
+            <div class="meta">${esc(m.senderName || m.sender)} · ${esc(m.time)}</div>
+          </div>
+        `).join("");
+        box.scrollTop = box.scrollHeight;
+      }
+
+      async function syncMsgs() {
+        const rk = roomKey(state.code, state.active);
+        renderMsgs(state.msgs[rk] || []);
+        const { data, error } = await sb.from("messages")
+          .select("sender_code,content,created_at")
+          .eq("room_key", rk)
+          .order("created_at", { ascending: true });
+        if (!error && Array.isArray(data)) {
+          const list = data.map(r => ({
+            sender: r.sender_code,
+            senderName: r.sender_code === state.code ? state.name : r.sender_code,
+            text: r.content,
+            time: new Date(r.created_at || Date.now()).toLocaleTimeString().slice(0, 5)
+          }));
+          state.msgs[rk] = list;
+          saveLocal();
+          renderMsgs(list);
+        }
+      }
+
+      async function sendMsg() {
+        const inp = $("msgInput");
+        const text = inp.value.trim();
+        if (!text) return;
+        const rk = roomKey(state.code, state.active);
+        const item = { sender: state.code, senderName: state.name, text, time: new Date().toLocaleTimeString().slice(0, 5) };
+        state.msgs[rk] = state.msgs[rk] || [];
+        state.msgs[rk].push(item);
+        saveLocal();
+        inp.value = "";
+        renderMsgs(state.msgs[rk]);
+        await sb.from("messages").insert({ room_key: rk, sender_code: state.code, content: text });
+      }
+
+      const acDialog = $("acDialog");
+      $("acBtn").onclick = () => acDialog.showModal();
+
+      $("acLoginPane").onsubmit = async (e) => {
+        e.preventDefault();
+        const email = $("loginEmail").value.trim(), password = $("loginPassword").value;
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) { await invokeLog({ event_type: "login_failed", email }); notice("登录失败，请检查邮箱、密码或验证状态。", "err"); return; }
+        await invokeLog({ event_type: "login_success" });
+        if (data.session) await applySession(data.session);
+        acDialog.close();
+      };
+
+      $("acRegPane").onsubmit = async (e) => {
+        e.preventDefault();
+        const display_name = $("regName").value.trim(), avatar_url = $("regAvatar").value.trim();
+        const { data, error } = await sb.auth.signUp({
+          email: $("regEmail").value.trim(),
+          password: $("regPassword").value,
+          options: { data: { display_name, avatar_url }, emailRedirectTo: AUTH_REDIRECT_URL }
+        });
+        if (error) { notice(error.message, "err"); return; }
+        if (data.session) {
+          await sb.from("profiles").upsert({ id: data.user.id, display_name, avatar_url, updated_at: new Date().toISOString() });
+          await applySession(data.session);
+          acDialog.close();
+        } else {
+          notice("注册已提交，请查收邮件完成验证。", "ok");
+        }
+      };
+
+      $("acResetPane").onsubmit = async (e) => {
+        e.preventDefault();
+        const { error } = await sb.auth.resetPasswordForEmail($("resetEmail").value.trim(), { redirectTo: AUTH_REDIRECT_URL });
+        notice(error ? error.message : "如果邮箱已注册，将收到重置邮件。", error ? "err" : "ok");
+      };
+
+      $("saveProfBtn").onclick = async () => {
+        if (!state.user) return;
+        const name = $("profName").value.trim(), avatar = $("profAvatar").value.trim();
+        if (!name) { notice("昵称不能为空。", "err"); return; }
+        const { error } = await sb.from("profiles").upsert({ id: state.user.id, display_name: name, avatar_url: avatar, updated_at: new Date().toISOString() });
+        if (error) { notice("保存失败：" + error.message, "err"); return; }
+        await sb.auth.updateUser({ data: { display_name: name, avatar_url: avatar } });
+        delete state.profileMap[state.user.id];
+        state.name = name; state.avatar = avatar;
+        renderMe();
+        notice("已与 AC 账户中心同步。", "ok");
+      };
+
+      $("logoutBtn").onclick = async () => { await sb.auth.signOut(); await applySession(null); };
+
+      const addDialog = $("addDialog");
+      $("addBtn").onclick = () => addDialog.showModal();
+      $("confirmAddBtn").onclick = async () => {
+        const raw = $("peerCodeInput").value.trim();
+        if (!raw) return;
+        let friendName = "好友 " + raw, friendAvatar = "";
+        if (raw.startsWith("AC-")) {
+          const { data } = await sb.from("profiles").select("id,display_name,avatar_url").ilike("id", raw.slice(3) + "%").limit(1);
+          if (data?.[0]) { friendName = data[0].display_name || friendName; friendAvatar = data[0].avatar_url || ""; }
+        }
+        if (!state.friends.some(f => f.code === raw)) {
+          state.friends.push({ code: raw, name: friendName, avatar: friendAvatar });
+          saveLocal();
+        }
+        state.active = raw;
+        $("roomTitle").textContent = "默聊 · " + friendName;
+        $("peerCodeInput").value = "";
+        addDialog.close();
+        renderFriends();
+        syncMsgs();
+      };
+
+      const callDialog = $("callDialog");
+      let localStream = null;
+      $("callBtn").onclick = () => callDialog.showModal();
+      $("startCamBtn").onclick = async () => {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          $("localVideo").srcObject = localStream;
+          $("callTip").textContent = "本地音视频已就绪";
+        } catch (e) { $("callTip").textContent = "无法开启音视频：" + e.message; }
+      };
+      $("stopCamBtn").onclick = () => { localStream?.getTracks().forEach(t => t.stop()); localStream = null; callDialog.close(); };
+
+      $("sendBtn").onclick = sendMsg;
+      $("msgInput").onkeydown = e => { if (e.key === "Enter") sendMsg(); };
+      $("themeBtn").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; };
+
+      (async () => {
+        const { data: { session } } = await sb.auth.getSession();
+        await applySession(session);
+        sb.auth.onAuthStateChange((_, s) => applySession(s));
+      })();
+    })();
+  </script>
+</body>
+</html>
